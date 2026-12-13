@@ -3,6 +3,15 @@
   "version": "1.0.0",
   "description": "A small CLI for adding a useful AI planning structure to a repository.",
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/robertmassaioli/ai-pantry.git"
+  },
+  "homepage": "https://github.com/robertmassaioli/ai-pantry#readme",
+  "bugs": {
+    "url": "https://github.com/robertmassaioli/ai-pantry/issues"
+  },
   "bin": {
     "ai-pantry": "dist/cli.js"
   },
@@ -14,7 +23,9 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test"
+    "test": "npm run build && node --test",
+    "prepack": "npm run build",
+    "test:package": "npm run test && node scripts/smoke-package.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

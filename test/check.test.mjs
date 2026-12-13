@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -62,9 +62,64 @@ test('rejects filenames with fewer than three digits or without a number', async
   await withTempDirectory(async (directory) => {
     await addDocuments(directory, 'specs', ['1-short.md', '02-short.md', 'un-numbered.md']);
     const result = await checkStructure(directory);
-    assert.equal(result.issues.filter((issue) => /must be written as/.test(issue.message)).length, 2);
-    assert.equal(result.issues.filter((issue) => /zero-padded number/.test(issue.message)).length, 1);
-    assert.ok(result.issues.some((issue) => /must be written as 001/.test(issue.message)));
+    assert.equal(result.issues.filter((issue) => /consistent width of 3/.test(issue.message)).length, 2);
+    assert.equal(result.issues.filter((issue) => /expected a numeric prefix/.test(issue.message)).length, 1);
+    assert.ok(result.issues.some((issue) => /prefix has 1 digits/.test(issue.message)));
+  });
+});
+
+test('requires a dash and a lowercase kebab-case slug after the number', async () => {
+  await withTempDirectory(async (directory) => {
+    await addDocuments(directory, 'specs', [
+      '001missing-dash.md',
+      '002-.md',
+      '003-Uppercase.md',
+      '004-double--dash.md',
+      '001-valid-slug.md',
+    ]);
+    const result = await checkStructure(directory);
+    const slugIssues = result.issues.filter((issue) => /kebab-case slug/.test(issue.message));
+    assert.equal(slugIssues.length, 4);
+    assert.deepEqual(result.issues.filter((issue) => /missing sequence/.test(issue.message)), []);
+  });
+});
+
+test('check --fix expands a category width and updates Markdown filename references', async () => {
+  await withTempDirectory(async (directory) => {
+    const aiDirectory = path.join(directory, 'ai');
+    await addDocuments(aiDirectory, 'proposals', ['001-first.md', '002-second.md', '0003-third.md']);
+    await mkdir(path.join(aiDirectory, 'notes'));
+    await mkdir(path.join(aiDirectory, 'specs'));
+    await writeFile(path.join(aiDirectory, 'proposals', '001-first.md'), '[Second](002-second.md)\n');
+    const indexPath = path.join(aiDirectory, 'README.md');
+    await writeFile(indexPath, '[First](./proposals/001-first.md) and 002-second.md\n');
+
+    const cliPath = path.resolve('dist/cli.js');
+    const result = spawnSync(process.execPath, [cliPath, 'check', 'ai', '--fix'], { cwd: directory, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    await access(path.join(aiDirectory, 'proposals', '0001-first.md'));
+    await access(path.join(aiDirectory, 'proposals', '0002-second.md'));
+    await access(path.join(aiDirectory, 'proposals', '0003-third.md'));
+    await assert.rejects(access(path.join(aiDirectory, 'proposals', '001-first.md')));
+    assert.equal(await readFile(indexPath, 'utf8'), '[First](./proposals/0001-first.md) and 0002-second.md\n');
+    assert.equal(await readFile(path.join(aiDirectory, 'proposals', '0001-first.md'), 'utf8'), '[Second](0002-second.md)\n');
+    assert.match(result.stdout, /Renamed .*001-first\.md -> .*0001-first\.md/);
+    assert.match(result.stdout, /Updated filename references in .*README\.md/);
+  });
+});
+
+test('check --fix refuses filename collisions without moving files', async () => {
+  await withTempDirectory(async (directory) => {
+    const aiDirectory = path.join(directory, 'ai');
+    await addDocuments(aiDirectory, 'proposals', ['001-same.md', '0001-same.md']);
+    await mkdir(path.join(aiDirectory, 'notes'));
+    await mkdir(path.join(aiDirectory, 'specs'));
+    const cliPath = path.resolve('dist/cli.js');
+    const result = spawnSync(process.execPath, [cliPath, 'check', 'ai', '--fix'], { cwd: directory, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /already exists/);
+    await access(path.join(aiDirectory, 'proposals', '001-same.md'));
+    await access(path.join(aiDirectory, 'proposals', '0001-same.md'));
   });
 });
 

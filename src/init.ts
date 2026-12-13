@@ -18,7 +18,7 @@ type Template = {
 const templatesFor = (directoryName: string): Template[] => [
   {
     path: 'README.md',
-    contents: `# ${directoryName}\n\nThis directory holds AI-facing project context and planning documents. Keep durable decisions and current guidance here; link to source files rather than copying large amounts of code.\n\n## Contents\n\n- [Project brief](./project-brief.md) — purpose, goals, constraints, and current status.\n- [Proposals](./proposals/README.md) — scoped changes and design proposals.\n- [Notes](./notes/README.md) — investigations and working notes.\n- [Specs](./specs/README.md) — durable technical or product specifications.\n\nUpdate this index when adding a new kind of document.\n`,
+    contents: `# ${directoryName}\n\nThis directory holds AI-facing project context and planning documents. Keep durable decisions and current guidance here; link to source files rather than copying large amounts of code.\n\n## Contents\n\n- [Project brief](./project-brief.md) — purpose, goals, constraints, and current status.\n- [Proposals](./proposals/README.md) — scoped changes and design proposals.\n- [Notes](./notes/README.md) — investigations and working notes.\n- [Specs](./specs/README.md) — durable technical or product specifications.\n\nNumbered documents use a consistent numeric width within each category, starting at three digits, followed by a dash and a lowercase kebab-case slug. When a number gains another digit, run the ai-pantry check --fix command to pad existing filenames and update links.\n\nUpdate this index when adding a new kind of document.\n`,
   },
   {
     path: 'project-brief.md',

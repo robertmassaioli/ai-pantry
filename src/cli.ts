@@ -1,164 +1,182 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { checkStructure } from './check.js';
 import { initStructure } from './init.js';
 import { getNextNumber, type DocumentKind } from './next.js';
+import { fixNumberWidths } from './numbering.js';
 
-const args = process.argv.slice(2);
-const command = args[0];
+type ParsedArgs = {
+  positionals: string[];
+  directory?: string;
+  dryRun: boolean;
+  fix: boolean;
+};
 
-if (command === '--help' || command === '-h' || command === undefined) {
-  printHelp();
-} else if (command === 'init') {
-  await runInit(args.slice(1));
-} else if (command === 'check') {
-  await runCheck(args.slice(1));
-} else if (command === 'next') {
-  await runNext(args.slice(1));
-} else {
-  console.error(`Unknown command: ${command}\n`);
-  printHelp();
-  process.exitCode = 1;
-}
+type ParseOptions = {
+  maxPositionals: number;
+  allowDryRun?: boolean;
+  allowFix?: boolean;
+};
 
-async function runNext(nextArgs: string[]): Promise<void> {
-  const kindArg = nextArgs[0];
-  if (kindArg === '--help' || kindArg === '-h') {
+const packageMetadata = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+) as { version: string };
+
+await main();
+
+async function main(): Promise<void> {
+  const [command, ...args] = process.argv.slice(2);
+
+  if (args.includes('--help') || args.includes('-h') || command === '--help' || command === '-h' || command === undefined) {
     printHelp();
     return;
   }
-  if (!isDocumentKind(kindArg)) {
-    console.error('Choose one document kind: proposal, note, or spec.');
-    process.exitCode = 1;
+  if (command === '--version' || command === '-v') {
+    console.log(packageMetadata.version);
     return;
   }
 
-  let directory = 'ai';
-  let directorySet = false;
-  for (let index = 1; index < nextArgs.length; index += 1) {
-    const arg = nextArgs[index];
+  try {
+    switch (command) {
+      case 'init':
+        await runInit(args);
+        break;
+      case 'check':
+        await runCheck(args);
+        break;
+      case 'next':
+        await runNext(args);
+        break;
+      default:
+        throw new Error(`Unknown command: ${command}. Run ai-pantry --help for usage.`);
+    }
+  } catch (error) {
+    console.error(`ai-pantry: ${errorMessage(error)}`);
+    process.exitCode = 1;
+  }
+}
+
+async function runInit(args: string[]): Promise<void> {
+  const parsed = parseArgs(args, { maxPositionals: 1, allowDryRun: true });
+  const directory = resolveDirectory(parsed);
+  const result = await initStructure(directory, { dryRun: parsed.dryRun });
+
+  for (const file of result.created) {
+    console.log(`${parsed.dryRun ? 'Would create' : 'Created'} ${path.relative(process.cwd(), file) || '.'}`);
+  }
+  for (const file of result.skipped) {
+    console.log(`Kept existing ${path.relative(process.cwd(), file)}`);
+  }
+  if (parsed.dryRun) console.log('Dry run: no files were written.');
+}
+
+async function runCheck(args: string[]): Promise<void> {
+  const parsed = parseArgs(args, { maxPositionals: 1, allowFix: true });
+  const root = resolveDirectory(parsed);
+  if (parsed.fix) {
+    const fixes = await fixNumberWidths(root);
+    for (const rename of fixes.renamed) {
+      console.log(`Renamed ${path.relative(process.cwd(), rename.from)} -> ${path.relative(process.cwd(), rename.to)}`);
+    }
+    for (const filePath of fixes.updatedReferences) {
+      console.log(`Updated filename references in ${path.relative(process.cwd(), filePath)}`);
+    }
+    if (fixes.renamed.length === 0) console.log('No filename width changes needed.');
+  }
+
+  const result = await checkStructure(root);
+
+  if (result.issues.length > 0) {
+    const details = result.issues.map((issue) => {
+      const location = issue.filePath ? path.relative(process.cwd(), issue.filePath) : root;
+      return `${location}: ${issue.message}`;
+    });
+    details.push(`Numbering check failed with ${result.issues.length} issue(s).`);
+    throw new Error(details.join('\n'));
+  }
+
+  console.log(`Numbering check passed: ${result.checkedFiles} document(s) checked in ${path.relative(process.cwd(), root) || '.'}.`);
+}
+
+async function runNext(args: string[]): Promise<void> {
+  const [kindArg, ...options] = args;
+  if (!isDocumentKind(kindArg)) {
+    throw new Error('Choose one document kind: proposal, note, or spec.');
+  }
+
+  const parsed = parseArgs(options, { maxPositionals: 1 });
+  const next = await getNextNumber(resolveDirectory(parsed), kindArg);
+  console.log(`Next ${kindArg} number: ${String(next.number).padStart(next.width, '0')}`);
+}
+
+function parseArgs(args: string[], options: ParseOptions): ParsedArgs {
+  const parsed: ParsedArgs = { positionals: [], dryRun: false, fix: false };
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
     if (arg === '--directory' || arg === '-d') {
-      const next = nextArgs[index + 1];
-      if (!next || next.startsWith('-')) {
-        console.error(`${arg} requires a directory path.`);
-        process.exitCode = 1;
-        return;
-      }
-      directory = next;
-      directorySet = true;
+      if (parsed.directory !== undefined) throw new Error('Directory was specified more than once.');
+      const value = args[index + 1];
+      if (!value || value.startsWith('-')) throw new Error(`${arg} requires a directory path.`);
+      parsed.directory = value;
       index += 1;
+    } else if (arg.startsWith('--directory=')) {
+      if (parsed.directory !== undefined) throw new Error('Directory was specified more than once.');
+      const value = arg.slice('--directory='.length);
+      if (!value) throw new Error('--directory requires a directory path.');
+      parsed.directory = value;
+    } else if (arg === '--dry-run') {
+      if (!options.allowDryRun) throw new Error('--dry-run is only supported by init.');
+      if (parsed.dryRun) throw new Error('--dry-run was specified more than once.');
+      parsed.dryRun = true;
+    } else if (arg === '--fix') {
+      if (!options.allowFix) throw new Error('--fix is only supported by check.');
+      if (parsed.fix) throw new Error('--fix was specified more than once.');
+      parsed.fix = true;
     } else if (arg.startsWith('-')) {
-      console.error(`Unknown option: ${arg}`);
-      process.exitCode = 1;
-      return;
-    } else if (!directorySet) {
-      directory = arg;
-      directorySet = true;
+      throw new Error(`Unknown option: ${arg}`);
     } else {
-      console.error(`Unexpected argument: ${arg}`);
-      process.exitCode = 1;
-      return;
+      parsed.positionals.push(arg);
+      if (parsed.positionals.length > options.maxPositionals) {
+        throw new Error(`Unexpected argument: ${arg}`);
+      }
     }
   }
 
-  let number: number;
-  try {
-    number = await getNextNumber(directory, kindArg);
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-    return;
+  if (parsed.directory !== undefined && parsed.positionals.length > 0) {
+    throw new Error('Use either a positional directory or --directory, not both.');
   }
-  console.log(`Next ${kindArg} number: ${String(number).padStart(3, '0')}`);
+  return parsed;
+}
+
+function resolveDirectory(parsed: ParsedArgs): string {
+  return path.resolve(parsed.directory ?? parsed.positionals[0] ?? 'ai');
 }
 
 function isDocumentKind(value: string | undefined): value is DocumentKind {
   return value === 'proposal' || value === 'note' || value === 'spec';
 }
 
-async function runCheck(checkArgs: string[]): Promise<void> {
-  let directory = 'ai';
-  let directorySet = false;
-
-  for (let index = 0; index < checkArgs.length; index += 1) {
-    const arg = checkArgs[index];
-    if (arg === '--help' || arg === '-h') {
-      printHelp();
-      return;
-    }
-    if (arg === '--directory' || arg === '-d') {
-      const next = checkArgs[index + 1];
-      if (!next || next.startsWith('-')) {
-        throw new Error(`${arg} requires a directory path.`);
-      }
-      directory = next;
-      directorySet = true;
-      index += 1;
-    } else if (arg.startsWith('-')) {
-      throw new Error(`Unknown option: ${arg}`);
-    } else if (!directorySet) {
-      directory = arg;
-      directorySet = true;
-    } else {
-      throw new Error(`Unexpected argument: ${arg}`);
-    }
-  }
-
-  const root = path.resolve(directory);
-  const result = await checkStructure(root);
-  if (result.issues.length === 0) {
-    console.log(`Numbering check passed: ${result.checkedFiles} document(s) checked in ${path.relative(process.cwd(), root) || '.'}.`);
-    return;
-  }
-
-  for (const issue of result.issues) {
-    const location = issue.filePath ? path.relative(process.cwd(), issue.filePath) : directory;
-    console.error(`${location}: ${issue.message}`);
-  }
-  console.error(`Numbering check failed with ${result.issues.length} issue(s).`);
-  process.exitCode = 1;
-}
-
-async function runInit(initArgs: string[]): Promise<void> {
-  let directory = 'ai';
-  let dryRun = false;
-  let directorySet = false;
-
-  for (let index = 0; index < initArgs.length; index += 1) {
-    const arg = initArgs[index];
-    if (arg === '--dry-run') {
-      dryRun = true;
-    } else if (arg === '--help' || arg === '-h') {
-      printHelp();
-      return;
-    } else if (arg === '--directory' || arg === '-d') {
-      const next = initArgs[index + 1];
-      if (!next || next.startsWith('-')) {
-        throw new Error(`${arg} requires a directory path.`);
-      }
-      directory = next;
-      directorySet = true;
-      index += 1;
-    } else if (arg.startsWith('-')) {
-      throw new Error(`Unknown option: ${arg}`);
-    } else if (!directorySet) {
-      directory = arg;
-      directorySet = true;
-    } else {
-      throw new Error(`Unexpected argument: ${arg}`);
-    }
-  }
-
-  const result = await initStructure(path.resolve(directory), { dryRun });
-  for (const file of result.created) {
-    console.log(`${dryRun ? 'Would create' : 'Created'} ${path.relative(process.cwd(), file) || '.'}`);
-  }
-  for (const file of result.skipped) {
-    console.log(`Kept existing ${path.relative(process.cwd(), file)}`);
-  }
-  if (dryRun) console.log('Dry run: no files were written.');
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function printHelp(): void {
-  console.log(`ai-pantry — add and check an AI planning structure in a repository\n\nUsage:\n  ai-pantry init [directory] [--dry-run]\n  ai-pantry check [directory]\n  ai-pantry next <proposal|note|spec> [directory]\n  ai-pantry init --directory <directory> [--dry-run]\n  ai-pantry check --directory <directory>\n  ai-pantry next <proposal|note|spec> --directory <directory>\n\nOptions:\n  -d, --directory <path>  Directory to create, check, or inspect (default: ai)\n      --dry-run           Show the files that would be created by init\n  -h, --help              Show this help\n\nThe check command validates numbered Markdown files in proposals/, notes/, and specs/. The next command reports numbering problems and returns a number only when the sequence is valid.`);
+  console.log(`ai-pantry — add and check an AI planning structure in a repository
+
+Usage:
+  ai-pantry init [directory] [--dry-run]
+  ai-pantry check [directory]
+  ai-pantry next <proposal|note|spec> [directory]
+  ai-pantry check [directory] --fix
+  ai-pantry --version
+
+Options:
+  -d, --directory <path>  Directory to create, check, or inspect (default: ai)
+      --dry-run           Show the files that would be created by init
+      --fix               Normalize category filename widths and update AI Markdown links
+  -h, --help              Show this help
+
+The check command validates numbered Markdown files in proposals/, notes/, and specs/. Prefixes use a consistent width per category, starting at three digits; check --fix adds leading zeros when a wider number requires it. The next command reports numbering problems and returns a number only when the sequence is valid.`);
 }
