@@ -1,0 +1,23 @@
+{
+  "name": "ai-pantry",
+  "version": "1.0.0",
+  "description": "A small CLI for adding a useful AI planning structure to a repository.",
+  "type": "module",
+  "bin": {
+    "ai-pantry": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
