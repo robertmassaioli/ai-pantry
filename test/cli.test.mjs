@@ -25,6 +25,8 @@ test('help works after each command', () => {
     const result = runCli(args);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Usage:/);
+    assert.match(result.stdout, /Markdown and HTML files/);
+    assert.match(result.stdout, /AI Markdown and HTML links/);
     assert.equal(result.stderr, '');
   }
 });
