@@ -1,6 +1,6 @@
 {
   "name": "ai-pantry",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A small CLI for adding a useful AI planning structure to a repository.",
   "type": "module",
   "license": "MIT",
