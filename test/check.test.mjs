@@ -23,12 +23,37 @@ async function addDocuments(root, folder, names) {
 
 test('accepts sequential, zero-padded documents independently in each folder', async () => {
   await withTempDirectory(async (directory) => {
-    await addDocuments(directory, 'proposals', ['001-first.md', '002-second.md']);
+    await addDocuments(directory, 'proposals', ['001-first.md', '002-second.html']);
     await addDocuments(directory, 'notes', ['001-first.md']);
     await addDocuments(directory, 'specs', ['001-first.md', '002-second.md', '003-third.md']);
     const result = await checkStructure(directory);
     assert.equal(result.checkedFiles, 6);
     assert.deepEqual(result.issues, []);
+  });
+});
+
+test('requires every Markdown and HTML file to be numbered in the shared sequence', async () => {
+  await withTempDirectory(async (directory) => {
+    await addDocuments(directory, 'proposals', [
+      '001-first.md',
+      '002-second.html',
+      'draft.md',
+      'diagram.html',
+    ]);
+    const result = await checkStructure(directory);
+    assert.equal(result.checkedFiles, 4);
+    assert.equal(result.issues.filter((issue) => /expected a numeric prefix/.test(issue.message)).length, 2);
+    assert.ok(result.issues.some((issue) => issue.filePath.endsWith('draft.md')));
+    assert.ok(result.issues.some((issue) => issue.filePath.endsWith('diagram.html')));
+    assert.deepEqual(result.issues.filter((issue) => /missing sequence/.test(issue.message)), []);
+  });
+});
+
+test('detects duplicate numbers across Markdown and HTML files', async () => {
+  await withTempDirectory(async (directory) => {
+    await addDocuments(directory, 'notes', ['001-first.md', '001-copy.html']);
+    const result = await checkStructure(directory);
+    assert.equal(result.issues.filter((issue) => /duplicate number 001/.test(issue.message)).length, 2);
   });
 });
 
@@ -87,21 +112,24 @@ test('requires a dash and a lowercase kebab-case slug after the number', async (
 test('check --fix expands a category width and updates Markdown filename references', async () => {
   await withTempDirectory(async (directory) => {
     const aiDirectory = path.join(directory, 'ai');
-    await addDocuments(aiDirectory, 'proposals', ['001-first.md', '002-second.md', '0003-third.md']);
+    await addDocuments(aiDirectory, 'proposals', ['001-first.md', '002-second.md', '0003-third.html']);
     await mkdir(path.join(aiDirectory, 'notes'));
     await mkdir(path.join(aiDirectory, 'specs'));
     await writeFile(path.join(aiDirectory, 'proposals', '001-first.md'), '[Second](002-second.md)\n');
     const indexPath = path.join(aiDirectory, 'README.md');
     await writeFile(indexPath, '[First](./proposals/001-first.md) and 002-second.md\n');
+    const htmlIndexPath = path.join(aiDirectory, 'index.html');
+    await writeFile(htmlIndexPath, '<a href="./proposals/001-first.md">First</a>');
 
     const cliPath = path.resolve('dist/cli.js');
     const result = spawnSync(process.execPath, [cliPath, 'check', 'ai', '--fix'], { cwd: directory, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     await access(path.join(aiDirectory, 'proposals', '0001-first.md'));
     await access(path.join(aiDirectory, 'proposals', '0002-second.md'));
-    await access(path.join(aiDirectory, 'proposals', '0003-third.md'));
+    await access(path.join(aiDirectory, 'proposals', '0003-third.html'));
     await assert.rejects(access(path.join(aiDirectory, 'proposals', '001-first.md')));
     assert.equal(await readFile(indexPath, 'utf8'), '[First](./proposals/0001-first.md) and 0002-second.md\n');
+    assert.equal(await readFile(htmlIndexPath, 'utf8'), '<a href="./proposals/0001-first.md">First</a>');
     assert.equal(await readFile(path.join(aiDirectory, 'proposals', '0001-first.md'), 'utf8'), '[Second](0002-second.md)\n');
     assert.match(result.stdout, /Renamed .*001-first\.md -> .*0001-first\.md/);
     assert.match(result.stdout, /Updated filename references in .*README\.md/);
@@ -123,9 +151,9 @@ test('check --fix refuses filename collisions without moving files', async () =>
   });
 });
 
-test('ignores README indexes and non-Markdown files', async () => {
+test('ignores README indexes and files outside the Markdown and HTML contract', async () => {
   await withTempDirectory(async (directory) => {
-    await addDocuments(directory, 'proposals', ['README.md', '001-first.md', 'diagram.png']);
+    await addDocuments(directory, 'proposals', ['README.md', 'README.html', '001-first.md', 'diagram.png']);
     await mkdir(path.join(directory, 'notes'));
     await mkdir(path.join(directory, 'specs'));
     const result = await checkStructure(directory);

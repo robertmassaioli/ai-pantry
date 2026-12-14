@@ -21,6 +21,7 @@ export type NumberedDocument = {
   digits: string;
   number: number;
   slug: string;
+  extension: string;
 };
 
 export type NumberingScan = {
@@ -69,7 +70,11 @@ export async function scanNumberedDocuments(
   }
 
   const fileNames = entries
-    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.md') && entry.name.toLowerCase() !== 'readme.md')
+    .filter((entry) => {
+      if (!entry.isFile()) return false;
+      const extension = path.extname(entry.name).toLowerCase();
+      return ['.md', '.html'].includes(extension) && !/^readme\.(md|html)$/i.test(entry.name);
+    })
     .map((entry) => entry.name)
     .sort((left, right) => left.localeCompare(right));
   const issues: NumberingIssue[] = [];
@@ -77,7 +82,7 @@ export async function scanNumberedDocuments(
 
   for (const fileName of fileNames) {
     const filePath = path.join(directoryPath, fileName);
-    const match = /^(\d+)-(.*)\.md$/.exec(fileName);
+    const match = /^(\d+)-(.*)\.(md|html)$/i.exec(fileName);
     if (!match) {
       const hasNumericPrefix = /^\d+/.test(fileName);
       issues.push({
@@ -103,7 +108,7 @@ export async function scanNumberedDocuments(
         message: 'slug must be a non-empty lowercase kebab-case slug using letters and digits separated by single hyphens',
       });
     }
-    documents.push({ fileName, digits, number, slug });
+    documents.push({ fileName, digits, number, slug, extension: path.extname(fileName) });
   }
 
   const width = Math.max(3, ...documents.map((document) => document.digits.length));
@@ -164,7 +169,7 @@ export async function fixNumberWidths(aiDirectory: string): Promise<WidthFixResu
   const root = path.resolve(aiDirectory);
   const scans = await Promise.all(DOCUMENT_KINDS.map((kind) => scanNumberedDocuments(root, kind)));
   const plans = scans.flatMap((scan) => scan.documents.flatMap((document) => {
-    const targetName = `${String(document.number).padStart(scan.width, '0')}-${document.slug}.md`;
+    const targetName = `${String(document.number).padStart(scan.width, '0')}-${document.slug}${document.extension}`;
     if (targetName === document.fileName) return [];
     return [{
       from: path.join(scan.directoryPath, document.fileName),
@@ -190,9 +195,9 @@ export async function fixNumberWidths(aiDirectory: string): Promise<WidthFixResu
 
   const replacements = plans.map(({ fromName, toName }) => [fromName, toName] as const);
   const destinationBySource = new Map(plans.map((plan) => [plan.from, plan.to]));
-  const markdownFiles = await listMarkdownFiles(root);
+  const contentFiles = await listContentFiles(root);
   const contentUpdates: Array<{ filePath: string; original: string; updated: string }> = [];
-  for (const filePath of markdownFiles) {
+  for (const filePath of contentFiles) {
     const original = await readFile(filePath, 'utf8');
     let updated = original;
     for (const [fromName, toName] of replacements) {
@@ -256,7 +261,7 @@ async function rollbackMoves(
   }
 }
 
-async function listMarkdownFiles(directory: string): Promise<string[]> {
+async function listContentFiles(directory: string): Promise<string[]> {
   let entries;
   try {
     entries = await readdir(directory, { withFileTypes: true });
@@ -267,8 +272,8 @@ async function listMarkdownFiles(directory: string): Promise<string[]> {
   const paths: string[] = [];
   for (const entry of entries) {
     const entryPath = path.join(directory, entry.name);
-    if (entry.isDirectory()) paths.push(...await listMarkdownFiles(entryPath));
-    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) paths.push(entryPath);
+    if (entry.isDirectory()) paths.push(...await listContentFiles(entryPath));
+    else if (entry.isFile() && ['.md', '.html'].includes(path.extname(entry.name).toLowerCase())) paths.push(entryPath);
   }
   return paths;
 }
