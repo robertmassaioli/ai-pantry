@@ -175,8 +175,8 @@ Usage:
 Options:
   -d, --directory <path>  Directory to create, check, or inspect (default: ai)
       --dry-run           Show the files that would be created by init
-      --fix               Normalize category filename widths and update AI Markdown links
+      --fix               Normalize category filename widths and update AI Markdown and HTML links
   -h, --help              Show this help
 
-The check command validates numbered Markdown files in proposals/, notes/, and specs/. Prefixes use a consistent width per category, starting at three digits; check --fix adds leading zeros when a wider number requires it. The next command reports numbering problems and returns a number only when the sequence is valid.`);
+The check command validates numbered Markdown and HTML files in proposals/, notes/, and specs/. Prefixes use a consistent width per category, starting at three digits; check --fix adds leading zeros when a wider number requires it. The next command reports numbering problems and returns a number only when the sequence is valid.`);
 }
