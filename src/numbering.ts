@@ -77,7 +77,12 @@ export async function scanNumberedDocuments(
     })
     .map((entry) => entry.name)
     .sort((left, right) => left.localeCompare(right));
-  const issues: NumberingIssue[] = [];
+  const issues: NumberingIssue[] = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({
+      filePath: path.join(directoryPath, entry.name),
+      message: 'subdirectories are unsupported; category folders must be flat',
+    }));
   const documents: NumberedDocument[] = [];
 
   for (const fileName of fileNames) {

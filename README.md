@@ -4,7 +4,7 @@ A small TypeScript Node.js CLI for adding a useful AI planning structure to an e
 
 ## Use
 
-From a checkout before the package is published:
+To run from a source checkout:
 
 ```sh
 npm ci
@@ -12,7 +12,7 @@ npm run build
 node dist/cli.js init
 ```
 
-After publishing the package, use it with:
+To run the published package from npm:
 
 ```sh
 npx ai-pantry init

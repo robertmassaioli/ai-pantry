@@ -214,3 +214,20 @@ test('CLI check returns a failing exit code when numbering is invalid', async ()
     await access(path.join(directory, 'ai', 'proposals', '001-first.md'));
   });
 });
+
+test('CLI check rejects nested directories without scanning their documents', async () => {
+  await withTempDirectory(async (directory) => {
+    const categoryPath = path.join(directory, 'ai', 'proposals');
+    await mkdir(path.join(categoryPath, 'design'), { recursive: true });
+    await writeFile(path.join(categoryPath, 'design', '001-nested.md'), '# Nested document\n');
+    await mkdir(path.join(directory, 'ai', 'notes'));
+    await mkdir(path.join(directory, 'ai', 'specs'));
+
+    const cliPath = path.resolve('dist/cli.js');
+    const result = spawnSync(process.execPath, [cliPath, 'check'], { cwd: directory, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /ai\/proposals\/design: subdirectories are unsupported; category folders must be flat/);
+    assert.doesNotMatch(result.stderr, /001-nested\.md/);
+    assert.match(result.stderr, /Numbering check failed with 1 issue/);
+  });
+});
