@@ -1,0 +1,134 @@
+name: Publish
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    environment: main
+    concurrency:
+      group: npm-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Check out the successful CI commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Install npm with trusted publishing support
+        run: npm install --global npm@11.21.3
+
+      - name: Calculate release version and prepare release commit
+        id: prepare
+        env:
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          version="$(node scripts/set-release-version.mjs --print "$RUN_NUMBER")"
+          tag="v${version}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+          git fetch origin main --tags
+          if git show-ref --verify --quiet "refs/tags/${tag}"; then
+            tag_commit="$(git rev-parse "refs/tags/${tag}^{commit}")"
+            tag_parent="$(git rev-parse "${tag_commit}^")"
+            if [ "$tag_parent" != "$SOURCE_SHA" ]; then
+              echo "Tag ${tag} does not refer to the CI source commit ${SOURCE_SHA}." >&2
+              exit 1
+            fi
+            git checkout --detach "$tag_commit"
+          else
+            current_main="$(git rev-parse refs/remotes/origin/main)"
+            if [ "$current_main" != "$SOURCE_SHA" ]; then
+              echo "main advanced since CI tested ${SOURCE_SHA}; refusing to publish a stale build." >&2
+              exit 1
+            fi
+            updated_version="$(node scripts/set-release-version.mjs "$RUN_NUMBER")"
+            if [ "$updated_version" != "$version" ]; then
+              echo "Computed release version changed unexpectedly." >&2
+              exit 1
+            fi
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run package tests
+        run: npm run test:package
+
+      - name: Record the release commit and tag
+        env:
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_VERSION: ${{ steps.prepare.outputs.version }}
+          RELEASE_TAG: ${{ steps.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git show-ref --verify --quiet "refs/tags/${RELEASE_TAG}"; then
+            exit 0
+          fi
+
+          git fetch origin main
+          current_main="$(git rev-parse refs/remotes/origin/main)"
+          if [ "$current_main" != "$SOURCE_SHA" ]; then
+            echo "main advanced before the release commit could be recorded." >&2
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          git commit -m "chore(release): ${RELEASE_TAG}"
+          git tag "$RELEASE_TAG"
+          git push origin HEAD:main "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+
+      - name: Check whether npm already has this version
+        id: registry
+        env:
+          RELEASE_VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          if npm view "ai-pantry@${RELEASE_VERSION}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to npm
+        if: steps.registry.outputs.published != 'true'
+        run: npm publish
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.prepare.outputs.tag }}
+        run: |
+          if gh release view "$RELEASE_TAG" --repo robertmassaioli/ai-pantry >/dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" \
+            --repo robertmassaioli/ai-pantry \
+            --verify-tag \
+            --generate-notes

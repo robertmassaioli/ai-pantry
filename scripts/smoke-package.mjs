@@ -26,6 +26,10 @@ try {
   assert.equal(helpResult.status, 0, helpResult.stderr);
   assert.match(helpResult.stdout, /Usage:/);
 
+  const versionResult = run('npm', ['exec', '--prefix', installRoot, '--', 'ai-pantry', '--version'], projectRoot);
+  assert.equal(versionResult.status, 0, versionResult.stderr);
+  assert.equal(versionResult.stdout.trim(), packageInfo.version);
+
   const aiDirectory = path.join(temporaryRoot, 'sample-ai');
   const initResult = run('npm', ['exec', '--prefix', installRoot, '--', 'ai-pantry', 'init', aiDirectory], projectRoot);
   assert.equal(initResult.status, 0, initResult.stderr);
