@@ -136,6 +136,46 @@ test('check --fix expands a category width and updates Markdown filename referen
   });
 });
 
+test('check --fix --dry-run previews renames and reference updates without modifying files', async () => {
+  await withTempDirectory(async (directory) => {
+    const aiDirectory = path.join(directory, 'ai');
+    await addDocuments(aiDirectory, 'proposals', ['001-first.md', '002-second.md', '0003-third.html']);
+    await mkdir(path.join(aiDirectory, 'notes'));
+    await mkdir(path.join(aiDirectory, 'specs'));
+    const firstPath = path.join(aiDirectory, 'proposals', '001-first.md');
+    const indexPath = path.join(aiDirectory, 'README.md');
+    const htmlIndexPath = path.join(aiDirectory, 'index.html');
+    await writeFile(firstPath, '[Second](002-second.md)\n');
+    await writeFile(indexPath, '[First](./proposals/001-first.md) and 002-second.md\n');
+    await writeFile(htmlIndexPath, '<a href="./proposals/001-first.md">First</a>');
+
+    const cliPath = path.resolve('dist/cli.js');
+    const result = spawnSync(process.execPath, [cliPath, 'check', 'ai', '--fix', '--dry-run'], { cwd: directory, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Would rename .*001-first\.md -> .*0001-first\.md/);
+    assert.match(result.stdout, /Would rename .*002-second\.md -> .*0002-second\.md/);
+    assert.match(result.stdout, /Would update filename references in .*README\.md/);
+    assert.match(result.stdout, /Would update filename references in .*index\.html/);
+    assert.match(result.stdout, /Dry run: no files were written\./);
+
+    await access(firstPath);
+    await access(path.join(aiDirectory, 'proposals', '002-second.md'));
+    await assert.rejects(access(path.join(aiDirectory, 'proposals', '0001-first.md')));
+    assert.equal(await readFile(firstPath, 'utf8'), '[Second](002-second.md)\n');
+    assert.equal(await readFile(indexPath, 'utf8'), '[First](./proposals/001-first.md) and 002-second.md\n');
+    assert.equal(await readFile(htmlIndexPath, 'utf8'), '<a href="./proposals/001-first.md">First</a>');
+  });
+});
+
+test('check --dry-run without --fix is rejected with a clear message', async () => {
+  await withTempDirectory(async (directory) => {
+    const cliPath = path.resolve('dist/cli.js');
+    const result = spawnSync(process.execPath, [cliPath, 'check', '--dry-run'], { cwd: directory, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--dry-run for check requires --fix/);
+  });
+});
+
 test('check --fix refuses filename collisions without moving files', async () => {
   await withTempDirectory(async (directory) => {
     const aiDirectory = path.join(directory, 'ai');

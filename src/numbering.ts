@@ -165,7 +165,10 @@ export async function scanNumberedDocuments(
 }
 
 /** Normalize shorter filename prefixes to the widest prefix found in each category. */
-export async function fixNumberWidths(aiDirectory: string): Promise<WidthFixResult> {
+export async function fixNumberWidths(
+  aiDirectory: string,
+  options: { dryRun?: boolean } = {},
+): Promise<WidthFixResult> {
   const root = path.resolve(aiDirectory);
   const scans = await Promise.all(DOCUMENT_KINDS.map((kind) => scanNumberedDocuments(root, kind)));
   const plans = scans.flatMap((scan) => scan.documents.flatMap((document) => {
@@ -210,6 +213,13 @@ export async function fixNumberWidths(aiDirectory: string): Promise<WidthFixResu
         updated,
       });
     }
+  }
+
+  if (options.dryRun) {
+    return {
+      renamed: plans.map(({ from, to }) => ({ from, to })),
+      updatedReferences: contentUpdates.map(({ filePath }) => filePath),
+    };
   }
 
   const staged = plans.map((plan) => ({

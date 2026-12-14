@@ -72,17 +72,24 @@ async function runInit(args: string[]): Promise<void> {
 }
 
 async function runCheck(args: string[]): Promise<void> {
-  const parsed = parseArgs(args, { maxPositionals: 1, allowFix: true });
+  const parsed = parseArgs(args, { maxPositionals: 1, allowFix: true, allowDryRun: true });
+  if (parsed.dryRun && !parsed.fix) {
+    throw new Error('--dry-run for check requires --fix (use check --fix --dry-run to preview changes).');
+  }
   const root = resolveDirectory(parsed);
   if (parsed.fix) {
-    const fixes = await fixNumberWidths(root);
+    const fixes = await fixNumberWidths(root, { dryRun: parsed.dryRun });
     for (const rename of fixes.renamed) {
-      console.log(`Renamed ${path.relative(process.cwd(), rename.from)} -> ${path.relative(process.cwd(), rename.to)}`);
+      console.log(`${parsed.dryRun ? 'Would rename' : 'Renamed'} ${path.relative(process.cwd(), rename.from)} -> ${path.relative(process.cwd(), rename.to)}`);
     }
     for (const filePath of fixes.updatedReferences) {
-      console.log(`Updated filename references in ${path.relative(process.cwd(), filePath)}`);
+      console.log(`${parsed.dryRun ? 'Would update' : 'Updated'} filename references in ${path.relative(process.cwd(), filePath)}`);
     }
     if (fixes.renamed.length === 0) console.log('No filename width changes needed.');
+    if (parsed.dryRun) {
+      console.log('Dry run: no files were written.');
+      return;
+    }
   }
 
   const result = await checkStructure(root);
@@ -170,11 +177,12 @@ Usage:
   ai-pantry check [directory]
   ai-pantry next <proposal|note|spec> [directory]
   ai-pantry check [directory] --fix
+  ai-pantry check [directory] --fix --dry-run
   ai-pantry --version
 
 Options:
   -d, --directory <path>  Directory to create, check, or inspect (default: ai)
-      --dry-run           Show the files that would be created by init
+      --dry-run           Preview init files, or check --fix filename and reference changes
       --fix               Normalize category filename widths and update AI Markdown links
   -h, --help              Show this help
 
