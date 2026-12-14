@@ -97,6 +97,21 @@ test('CLI prints no candidate when the sequence is invalid', async () => {
   });
 });
 
+test('CLI next rejects nested directories without suggesting a number', async () => {
+  await withTempDirectory(async (directory) => {
+    const nestedPath = path.join(directory, 'ai', 'proposals', 'design');
+    await mkdir(nestedPath, { recursive: true });
+    await writeFile(path.join(nestedPath, '001-nested.md'), '# Nested document\n');
+
+    const cliPath = path.resolve('dist/cli.js');
+    const result = spawnSync(process.execPath, [cliPath, 'next', 'proposal'], { cwd: directory, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /ai\/proposals\/design: subdirectories are unsupported; category folders must be flat/);
+    assert.doesNotMatch(result.stderr, /001-nested\.md/);
+  });
+});
+
 test('help works after a next kind', async () => {
   const cliPath = path.resolve('dist/cli.js');
   const result = spawnSync(process.execPath, [cliPath, 'next', 'proposal', '--help'], { encoding: 'utf8' });
