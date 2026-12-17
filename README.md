@@ -28,6 +28,9 @@ npx ai-pantry check
 npx ai-pantry check --fix
 npx ai-pantry next proposal
 npx ai-pantry next note --directory ai-planning
+npx ai-pantry integrate --dry-run
+npx ai-pantry integrate
+npx ai-pantry integrate --hooks
 ```
 
 `check` validates Markdown and HTML documents directly inside `proposals/`, `notes/`, and `specs/`. All three folders must exist. Numbering is independent in each folder and must start at numeric value 1, increase without duplicates or gaps, and use at least three digits. Prefixes must have the same width within each category. Filenames follow `NNN-slug.md` or `NNN-slug.html`, with a lowercase kebab-case slug, such as `001-first-proposal.md`. When numbering reaches `1000`, run `check --fix` to add a leading zero to earlier filenames in that category and update matching Markdown and HTML filename references under `ai/`; the category then uses four-digit prefixes. `README.md`, `README.html`, and files outside the Markdown and HTML contract are ignored. The command exits with status 1 when it finds any issue.
@@ -35,6 +38,8 @@ npx ai-pantry next note --directory ai-planning
 `next` accepts `proposal`, `note`, or `spec` and prints the next number using that category’s current prefix width, only when the existing sequence is valid. If the sequence has a gap, duplicate, unnumbered Markdown or HTML file, invalid slug, or mixed prefix widths, it reports the issue and exits with status 1 instead of suggesting a number.
 
 The CLI does not install or generate an AI agent skill. The generated Markdown is intended to be edited for each repository.
+
+`integrate` detects project markers from the Git repository root. In a Node.js project, it uses the detected package manager to add `ai-pantry` as a dev dependency and adds the `ai:check` package script. `--dry-run` previews the package changes. Pass `--hooks` to add the check to an existing `.pre-commit-config.yaml` or Husky hook without replacing other commands. It does not change Git's local hook configuration or existing CI workflows. Other project types are detected and reported, but their task-runner and CI files are not edited automatically yet.
 
 The package is licensed under MIT. `npm pack` builds `dist/` automatically before creating the package tarball.
 

@@ -74,3 +74,53 @@ test('integrate does not overwrite an existing ai:check script', async () => {
     assert.match(result.stderr, /already defines it as/);
   });
 });
+
+test('integrate --hooks adds a local pre-commit hook without replacing existing config', async () => {
+  await withTempDirectory(async (directory) => {
+    await writePackage(directory);
+    const configPath = path.join(directory, '.pre-commit-config.yaml');
+    const original = 'repos:\n  - repo: https://example.test/hooks\n    rev: v1\n    hooks:\n      - id: existing\nminimum_pre_commit_version: "3.0"\n';
+    await writeFile(configPath, original);
+    const binDirectory = path.join(directory, 'bin');
+    await mkdir(binDirectory);
+    const fakeNpm = path.join(binDirectory, 'npm');
+    await writeFile(fakeNpm, '#!/bin/sh\nexit 0\n');
+    await chmod(fakeNpm, 0o755);
+
+    const result = runCli(['integrate', directory, '--hooks'], directory, {
+      ...process.env,
+      PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    const updated = await readFile(configPath, 'utf8');
+    assert.match(updated, /- id: existing/);
+    assert.match(updated, /- id: ai-pantry-check[\s\S]*entry: npm run ai:check[\s\S]*language: system[\s\S]*pass_filenames: false/);
+    assert.match(updated, /minimum_pre_commit_version: "3\.0"/);
+  });
+});
+
+test('integrate --hooks appends the check to an existing Husky pre-commit file', async () => {
+  await withTempDirectory(async (directory) => {
+    await writePackage(directory);
+    const huskyDirectory = path.join(directory, '.husky');
+    await mkdir(huskyDirectory);
+    const hookPath = path.join(huskyDirectory, 'pre-commit');
+    await writeFile(hookPath, '#!/usr/bin/env sh\nexisting-command\n');
+    const binDirectory = path.join(directory, 'bin');
+    await mkdir(binDirectory);
+    const fakeNpm = path.join(binDirectory, 'npm');
+    await writeFile(fakeNpm, '#!/bin/sh\nexit 0\n');
+    await chmod(fakeNpm, 0o755);
+
+    const result = runCli(['integrate', directory, '--hooks'], directory, {
+      ...process.env,
+      PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    const updated = await readFile(hookPath, 'utf8');
+    assert.match(updated, /existing-command/);
+    assert.match(updated, /npm run ai:check/);
+  });
+});

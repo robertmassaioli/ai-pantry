@@ -12,12 +12,14 @@ type ParsedArgs = {
   directory?: string;
   dryRun: boolean;
   fix: boolean;
+  hooks: boolean;
 };
 
 type ParseOptions = {
   maxPositionals: number;
   allowDryRun?: boolean;
   allowFix?: boolean;
+  allowHooks?: boolean;
 };
 
 const packageMetadata = JSON.parse(
@@ -122,14 +124,14 @@ async function runNext(args: string[]): Promise<void> {
 }
 
 async function runIntegrate(args: string[]): Promise<void> {
-  const parsed = parseArgs(args, { maxPositionals: 1, allowDryRun: true });
+  const parsed = parseArgs(args, { maxPositionals: 1, allowDryRun: true, allowHooks: true });
   const target = path.resolve(parsed.directory ?? parsed.positionals[0] ?? process.cwd());
-  const plan = await integrateProject(target, { dryRun: parsed.dryRun });
+  const plan = await integrateProject(target, { dryRun: parsed.dryRun, hooks: parsed.hooks });
   for (const line of formatIntegrationPlan(plan, parsed.dryRun)) console.log(line);
 }
 
 function parseArgs(args: string[], options: ParseOptions): ParsedArgs {
-  const parsed: ParsedArgs = { positionals: [], dryRun: false, fix: false };
+  const parsed: ParsedArgs = { positionals: [], dryRun: false, fix: false, hooks: false };
 
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -152,6 +154,10 @@ function parseArgs(args: string[], options: ParseOptions): ParsedArgs {
       if (!options.allowFix) throw new Error('--fix is only supported by check.');
       if (parsed.fix) throw new Error('--fix was specified more than once.');
       parsed.fix = true;
+    } else if (arg === '--hooks') {
+      if (!options.allowHooks) throw new Error('--hooks is only supported by integrate.');
+      if (parsed.hooks) throw new Error('--hooks was specified more than once.');
+      parsed.hooks = true;
     } else if (arg.startsWith('-')) {
       throw new Error(`Unknown option: ${arg}`);
     } else {
@@ -189,14 +195,15 @@ Usage:
   ai-pantry next <proposal|note|spec> [directory]
   ai-pantry check [directory] --fix
   ai-pantry check [directory] --fix --dry-run
-  ai-pantry integrate [directory] [--dry-run]
+  ai-pantry integrate [directory] [--dry-run] [--hooks]
   ai-pantry --version
 
 Options:
   -d, --directory <path>  Directory to create, check, or inspect (default: ai)
       --dry-run           Preview init files, or check --fix filename and reference changes
       --fix               Normalize category filename widths and update AI Markdown and HTML links
+      --hooks             Add the check to an existing pre-commit or Husky hook manager
   -h, --help              Show this help
 
-The check command validates numbered Markdown and HTML files in proposals/, notes/, and specs/. Prefixes use a consistent width per category, starting at three digits; check --fix adds leading zeros when a wider number requires it. The next command reports numbering problems and returns a number only when the sequence is valid. The integrate command detects project markers and adds a Node.js package script and dev dependency when package.json is present.`);
+The check command validates numbered Markdown and HTML files in proposals/, notes/, and specs/. Prefixes use a consistent width per category, starting at three digits; check --fix adds leading zeros when a wider number requires it. The next command reports numbering problems and returns a number only when the sequence is valid. The integrate command detects project markers and adds a Node.js package script and dev dependency when package.json is present. Pass --hooks to wire the check into an existing pre-commit or Husky manager.`);
 }

@@ -1,6 +1,6 @@
 # 001: Detect project types and integrate ai-pantry
 
-**Status:** Proposed
+**Status:** In progress
 
 **Scope:** This proposal is for the `ai-pantry` repository. It is a project-specific plan for future `init` integration behavior; it is not part of the generic structure generated in other repositories.
 
@@ -58,6 +58,10 @@ Running `ai-pantry init` currently creates the AI planning files, but users stil
 ## Recommendation
 
 Keep `init` non-invasive: generate the planning structure and this proposal, then show detected project markers and a suggested integration command. Implement a separate, idempotent integration workflow with `--dry-run` and explicit selection of package scripts, hooks, and CI changes. For Node projects, install the CLI as a dev dependency and add a package script. For other ecosystems, prefer the existing task runner and only use the CLI when Node is already an accepted toolchain dependency. For Git hooks, integrate with an existing manager or offer a tracked hook setup; use CI required checks for team-wide enforcement.
+
+## Implementation status
+
+The first `integrate` command supports root-level project detection, Node.js package integration through the selected package manager, and opt-in hook integration with an existing pre-commit or Husky setup. `--dry-run` previews changes. Other language task runners and CI workflows are detected but left unchanged until their formats can be edited safely without replacing user configuration.
 
 ## Open questions
 
