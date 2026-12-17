@@ -21,7 +21,7 @@ function runCli(args, cwd = process.cwd()) {
 }
 
 test('help works after each command', () => {
-  for (const args of [['init', '--help'], ['check', '--help'], ['next', 'proposal', '--help']]) {
+  for (const args of [['init', '--help'], ['check', '--help'], ['next', 'proposal', '--help'], ['integrate', '--help']]) {
     const result = runCli(args);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Usage:/);

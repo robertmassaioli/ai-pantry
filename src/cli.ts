@@ -5,6 +5,7 @@ import { checkStructure } from './check.js';
 import { initStructure } from './init.js';
 import { getNextNumber, type DocumentKind } from './next.js';
 import { fixNumberWidths } from './numbering.js';
+import { formatIntegrationPlan, integrateProject } from './integrate.js';
 
 type ParsedArgs = {
   positionals: string[];
@@ -47,6 +48,9 @@ async function main(): Promise<void> {
         break;
       case 'next':
         await runNext(args);
+        break;
+      case 'integrate':
+        await runIntegrate(args);
         break;
       default:
         throw new Error(`Unknown command: ${command}. Run ai-pantry --help for usage.`);
@@ -117,6 +121,13 @@ async function runNext(args: string[]): Promise<void> {
   console.log(`Next ${kindArg} number: ${String(next.number).padStart(next.width, '0')}`);
 }
 
+async function runIntegrate(args: string[]): Promise<void> {
+  const parsed = parseArgs(args, { maxPositionals: 1, allowDryRun: true });
+  const target = path.resolve(parsed.directory ?? parsed.positionals[0] ?? process.cwd());
+  const plan = await integrateProject(target, { dryRun: parsed.dryRun });
+  for (const line of formatIntegrationPlan(plan, parsed.dryRun)) console.log(line);
+}
+
 function parseArgs(args: string[], options: ParseOptions): ParsedArgs {
   const parsed: ParsedArgs = { positionals: [], dryRun: false, fix: false };
 
@@ -134,7 +145,7 @@ function parseArgs(args: string[], options: ParseOptions): ParsedArgs {
       if (!value) throw new Error('--directory requires a directory path.');
       parsed.directory = value;
     } else if (arg === '--dry-run') {
-      if (!options.allowDryRun) throw new Error('--dry-run is only supported by init.');
+      if (!options.allowDryRun) throw new Error('--dry-run is not supported by this command.');
       if (parsed.dryRun) throw new Error('--dry-run was specified more than once.');
       parsed.dryRun = true;
     } else if (arg === '--fix') {
@@ -178,6 +189,7 @@ Usage:
   ai-pantry next <proposal|note|spec> [directory]
   ai-pantry check [directory] --fix
   ai-pantry check [directory] --fix --dry-run
+  ai-pantry integrate [directory] [--dry-run]
   ai-pantry --version
 
 Options:
@@ -186,5 +198,5 @@ Options:
       --fix               Normalize category filename widths and update AI Markdown and HTML links
   -h, --help              Show this help
 
-The check command validates numbered Markdown and HTML files in proposals/, notes/, and specs/. Prefixes use a consistent width per category, starting at three digits; check --fix adds leading zeros when a wider number requires it. The next command reports numbering problems and returns a number only when the sequence is valid.`);
+The check command validates numbered Markdown and HTML files in proposals/, notes/, and specs/. Prefixes use a consistent width per category, starting at three digits; check --fix adds leading zeros when a wider number requires it. The next command reports numbering problems and returns a number only when the sequence is valid. The integrate command detects project markers and adds a Node.js package script and dev dependency when package.json is present.`);
 }
