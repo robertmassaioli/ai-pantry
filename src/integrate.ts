@@ -93,10 +93,12 @@ export async function integrateProject(
   const hookManagers = [
     ...(entries.has('.pre-commit-config.yaml') ? ['pre-commit'] : []),
     ...(entries.has('.husky') ? ['Husky'] : []),
+    ...(entries.has('lefthook.yml') || entries.has('lefthook.yaml') ? ['Lefthook'] : []),
+    ...(detected.includes('simple-git-hooks') ? ['simple-git-hooks'] : []),
   ];
   if (options.hooks) {
     if (hookManagers.length > 1) {
-      throw new Error(`Multiple hook managers detected (${hookManagers.join(', ')}); choose one by removing or renaming the other configuration before integrating.`);
+      throw new Error(`Multiple hook managers detected (${hookManagers.join(', ')}); integrate only one hook manager at a time.`);
     }
     if (entries.has('.pre-commit-config.yaml')) {
       const filePath = path.join(root, '.pre-commit-config.yaml');

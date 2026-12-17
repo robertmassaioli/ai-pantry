@@ -124,3 +124,15 @@ test('integrate --hooks appends the check to an existing Husky pre-commit file',
     assert.match(updated, /npm run ai:check/);
   });
 });
+
+test('integrate --hooks reports conflicting hook managers instead of editing both', async () => {
+  await withTempDirectory(async (directory) => {
+    await writePackage(directory);
+    await writeFile(path.join(directory, '.pre-commit-config.yaml'), 'repos: []\n');
+    await mkdir(path.join(directory, '.husky'));
+    const result = runCli(['integrate', directory, '--hooks', '--dry-run'], directory);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Multiple hook managers detected/);
+    assert.equal(await readFile(path.join(directory, '.pre-commit-config.yaml'), 'utf8'), 'repos: []\n');
+  });
+});
